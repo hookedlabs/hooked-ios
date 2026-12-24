@@ -1,0 +1,17 @@
+name: ci
+
+# Every pull request: the unsigned IPA, which the run keeps as an artifact to try.
+on:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  ipa:
+    uses: ./.github/workflows/build-ios.yml

@@ -1,13 +1,12 @@
 # hooked for iOS
 
-A native SwiftUI remote for hooked: list sessions, read conversations, reply, answer questions, permissions and plans, switch mode or model, launch new sessions.
+A native SwiftUI remote for [hooked](https://github.com/hookedlabs/hooked): list sessions, read conversations, reply, answer questions, permissions and plans, switch mode or model, launch new sessions.
 
 ## Build
 
 Requires Xcode and [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`).
 
 ```sh
-cd ios
 xcodegen generate
 open Hooked.xcodeproj
 ```
@@ -48,7 +47,7 @@ On a multi-machine hub, sessions of another machine show its badge, and New sess
 
 ## Updates
 
-Every merge to `main` publishes a pre-release with an unsigned IPA (see `docs/updates.md`). The app asks its hooked service about it a few seconds after launch, every 6 hours while it is open, and from **Settings → Updates → Check now**. When the pre-release carries a newer iOS build than the one installed, a green dot appears on the top-left button of the sessions list, and the Updates section shows this build, the latest one and a link to the release page. A build run from Xcode (build number 1) never offers anything.
+Every merge to `main` of this repository publishes the `edge` pre-release with an unsigned IPA, and keeps it as a `build-<N>` release (the last 20). The hooked service reads its `manifest.json` and `index.json` (`HOOKED_IOS_REPO`, default `hookedlabs/hooked-ios`) and relays them under `apps.ios` of `GET /api/updates`. `N`, the build number, is the commit count plus `build-offset`: it only grows along `main`. The app asks its hooked service about it a few seconds after launch, every 6 hours while it is open, and from **Settings → Updates → Check now**. When the pre-release carries a newer iOS build than the one installed, a green dot appears on the top-left button of the sessions list, and the Updates section shows this build, the latest one and a link to the release page. A build run from Xcode (build number 1) never offers anything.
 
 The app cannot install the update: the IPA is unsigned, so it has to be signed again by the tool the app was installed with (AltStore, SideStore, Sideloadly, ios-keepalive). If the service runs an older build than the update, Settings also says to update the service first.
 

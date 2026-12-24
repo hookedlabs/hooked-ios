@@ -58,13 +58,16 @@ extension UpdateInfo {
     init(_ j: JSON) {
         let behind: Bool?
         if case .bool(let b) = j["serverBehind"] { behind = b } else { behind = nil }
-        self.init(latest: j["latest"].object == nil ? nil : Latest(j["latest"]),
+        // The app's own builds come from hookedlabs/hooked-ios, under `apps.ios`. A service from
+        // before the split has none: its top-level `latest` and `releases` are the app's.
+        let app = j["apps"]["ios"].object == nil ? j : j["apps"]["ios"]
+        self.init(latest: app["latest"].object == nil ? nil : Latest(app["latest"]),
                   server: j["server"].object == nil ? nil : Server(j["server"]),
                   serverBehind: behind,
                   // A malformed list or entry is dropped, never a reason to lose `latest`.
-                  releases: j["releases"].array.compactMap { Release($0) },
+                  releases: app["releases"].array.compactMap { Release($0) },
                   checkedAt: j["checkedAt"].date,
-                  error: j["error"].text)
+                  error: app["error"].text ?? j["error"].text)
     }
 }
 
