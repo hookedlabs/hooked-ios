@@ -189,6 +189,25 @@ extension HookedClient {
     /// Where a message's attached image is served.
     func imageURL(_ path: String) -> URL? { try? request("api/image", query: ["path": path]).url }
 
+    /// A file the session handed to the user (show_*, SendUserFile); the server checks it against the transcript.
+    func userFileURL(session: String, path: String) -> URL? {
+        try? request("api/user-file", query: ["session": session, "agent": "", "path": path]).url
+    }
+
+    /// The bearer header for loaders that cannot go through `request` (AVPlayer).
+    var authHeaders: [String: String] {
+        TokenStore.clean(token).map { ["Authorization": "Bearer \($0)"] } ?? [:]
+    }
+
+    /// Raw bytes of one of this server's URLs (images), with the token.
+    func data(at url: URL) async throws -> Data {
+        var r = URLRequest(url: url, timeoutInterval: 60)
+        for (k, v) in authHeaders { r.setValue(v, forHTTPHeaderField: k) }
+        let (data, resp) = try await Self.session.data(for: r)
+        try Self.check(status: (resp as? HTTPURLResponse)?.statusCode ?? 0)
+        return data
+    }
+
     func interrupt(_ id: String) async throws { _ = try await post("api/interrupt", ["id": JSON(id)]) }
 
     func kill(_ id: String) async throws { _ = try await post("api/kill", ["id": JSON(id)]) }
