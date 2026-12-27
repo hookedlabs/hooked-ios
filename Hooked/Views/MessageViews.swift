@@ -120,9 +120,11 @@ private enum TurnBlock {
     case tool(Tool)
     case run([Tool])
     case session(String, Tool)
+    case media(Tool)
 }
 
 /// Runs of 2+ consecutive tool calls fold into one line; text before the last one reads as reasoning.
+/// Media handed to the user never fold.
 private func turnBlocks(_ parts: [MessagePart]) -> [TurnBlock] {
     let lastText = parts.lastIndex { if case .text = $0 { return true } else { return false } }
     var out: [TurnBlock] = []
@@ -136,6 +138,9 @@ private func turnBlocks(_ parts: [MessagePart]) -> [TurnBlock] {
         case .tool(let t) where t.launchedSession != nil:
             flush()
             out.append(.session(t.launchedSession!, t))
+        case .tool(let t) where t.hasMedia:
+            flush()
+            out.append(.media(t))
         case .tool(let t) where !handoffTools.contains(t.name):
             run.append(t)
         case .tool(let t):
@@ -152,70 +157,38 @@ private func turnBlocks(_ parts: [MessagePart]) -> [TurnBlock] {
     return out
 }
 
-/// Photos attached to a message, served by /api/image; a tap opens them full screen.
+/// Photos attached to a message (/api/image) or sent by a tool (/api/user-file); a tap opens them full screen.
 struct MessageThumbnails: View {
+    enum Source { case attached, sent }
+
     let paths: [String]
+    var source = Source.attached
     @Environment(AppModel.self) private var app
+    @Environment(\.sessionId) private var session
     @State private var zoomed: String?
+
+    private func url(_ p: String) -> URL? {
+        source == .sent ? app.client?.userFileURL(session: session, path: p) : app.client?.imageURL(p)
+    }
 
     var body: some View {
         HStack(spacing: 6) {
             ForEach(paths, id: \.self) { p in
                 Button { zoomed = p } label: {
-                    RemoteImage(url: app.client?.imageURL(p), contentMode: .fill)
+                    RemoteImage(url: url(p), contentMode: .fill)
                         .frame(width: 96, height: 96)
                         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Attached photo")
+                .accessibilityLabel(source == .sent ? "Sent photo" : "Attached photo")
             }
         }
         .fullScreenCover(item: Binding(get: { zoomed.map(ZoomTarget.init) }, set: { zoomed = $0?.id })) { t in
-            ImageViewer(url: app.client?.imageURL(t.id))
+            ImageViewer(url: url(t.id))
         }
     }
 
     private struct ZoomTarget: Identifiable { let id: String }
-}
-
-struct RemoteImage: View {
-    let url: URL?
-    var contentMode: ContentMode = .fit
-
-    var body: some View {
-        AsyncImage(url: url) { phase in
-            switch phase {
-            case .success(let img): img.resizable().aspectRatio(contentMode: contentMode)
-            case .failure: Image(systemName: "photo").foregroundStyle(Theme.muted).frame(maxWidth: .infinity, maxHeight: .infinity).background(Theme.panel)
-            default: ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity).background(Theme.panel)
-            }
-        }
-    }
-}
-
-/// Full-screen photo with pinch to zoom and double tap to reset.
-private struct ImageViewer: View {
-    let url: URL?
-    @Environment(\.dismiss) private var dismiss
-    @State private var scale: CGFloat = 1
-    @GestureState private var pinch: CGFloat = 1
-
-    var body: some View {
-        ZStack(alignment: .topTrailing) {
-            Color.black.ignoresSafeArea()
-            RemoteImage(url: url)
-                .scaleEffect(scale * pinch)
-                .gesture(MagnifyGesture().updating($pinch) { v, st, _ in st = v.magnification }
-                    .onEnded { v in scale = min(max(scale * v.magnification, 1), 6) })
-                .onTapGesture(count: 2) { withAnimation { scale = scale > 1 ? 1 : 2.5 } }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            Button { dismiss() } label: {
-                Image(systemName: "xmark.circle.fill").font(.system(size: 30)).symbolRenderingMode(.palette).foregroundStyle(.white, .white.opacity(0.25))
-            }
-            .padding()
-            .accessibilityLabel("Close")
-        }
-    }
 }
 
 struct AssistantBubble: View {
@@ -223,33 +196,34 @@ struct AssistantBubble: View {
     var truncated = false
     var live: LiveSnapshot?
 
+    // A leading frame, not an HStack with a Spacer: the stack's probes left a gap under tall turns.
     var body: some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 8) {
-                ForEach(Array(turnBlocks(parts).enumerated()), id: \.offset) { _, block in
-                    switch block {
-                    case .text(let t, let final):
-                        if final { MarkdownText(text: t) } else { MarkdownText(text: t, color: Theme.muted) }
-                    case .tool(let tool): ToolChip(tool: tool)
-                    case .run(let tools): ToolRun(tools: tools)
-                    case .session(let id, let tool): SubSessionCard(id: id, tool: tool)
-                    }
-                }
-                if truncated { TruncatedNote().foregroundStyle(Theme.muted) }
-                if let live { LiveFooter(snapshot: live) }
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 11)
-            .background(Theme.card, in: bubbleShape(mine: false))
-            .overlay {
-                if live != nil {
-                    bubbleShape(mine: false).stroke(StateStyle.of(.working).hue.opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
-                } else {
-                    bubbleShape(mine: false).stroke(Theme.line, lineWidth: 0.5)
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(Array(turnBlocks(parts).enumerated()), id: \.offset) { _, block in
+                switch block {
+                case .text(let t, let final):
+                    if final { MarkdownText(text: t) } else { MarkdownText(text: t, color: Theme.muted) }
+                case .tool(let tool): ToolChip(tool: tool)
+                case .run(let tools): ToolRun(tools: tools)
+                case .session(let id, let tool): SubSessionCard(id: id, tool: tool)
+                case .media(let tool): ToolMedia(tool: tool)
                 }
             }
-            Spacer(minLength: 16)
+            if truncated { TruncatedNote().foregroundStyle(Theme.muted) }
+            if let live { LiveFooter(snapshot: live) }
         }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+        .background(Theme.card, in: bubbleShape(mine: false))
+        .overlay {
+            if live != nil {
+                bubbleShape(mine: false).stroke(StateStyle.of(.working).hue.opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+            } else {
+                bubbleShape(mine: false).stroke(Theme.line, lineWidth: 0.5)
+            }
+        }
+        .padding(.trailing, 24)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

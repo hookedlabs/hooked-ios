@@ -200,6 +200,9 @@ struct Tool: Equatable, Sendable {
     let detail: String?
     let inputText: String?
     let result: String?
+    /// Carried on the part, next to the tool: a show_* card, files of a SendUserFile.
+    var show: ShowWork?
+    var send: SentFiles?
 
     init(_ j: JSON) {
         id = j["id"].text
@@ -208,6 +211,53 @@ struct Tool: Equatable, Sendable {
         inputText = j["inputText"].text
         let r = j["result"]
         result = r.isNull ? nil : (r.string ?? r.display)
+    }
+
+    var hasMedia: Bool { show != nil || send?.images.isEmpty == false }
+}
+
+/// A show_image / show_video / show_audio card (server/util.js `toolShowWork`).
+struct ShowWork: Equatable, Sendable {
+    struct Check: Equatable, Sendable { let label: String; let ok: Bool; let at: Double? }
+    struct Change: Equatable, Sendable { let title: String; let detail: String?; let at: Double? }
+
+    let kind: String
+    let path: String
+    let compare: String?
+    let title: String
+    let url: URL?
+    let changes: [Change]
+    /// Checks pinned in the recording, then the summary lines.
+    let checks: [Check]
+
+    init?(_ j: JSON) {
+        guard let kind = j["kind"].text, let path = j["path"].text else { return nil }
+        self.kind = kind
+        self.path = path
+        compare = j["compare"].text
+        title = j["title"].text ?? j["name"].text ?? (path as NSString).lastPathComponent
+        url = j["url"].text.flatMap(URL.init(string:))
+        changes = j["changes"].array.compactMap { c in
+            c["title"].text.map { Change(title: $0, detail: c["detail"].text, at: c["at"].double) }
+        }
+        checks = j["checks"].array.compactMap { c in c["name"].text.map { Check(label: $0, ok: c["ok"].bool, at: c["at"].double) } }
+            + j["summary"].array.compactMap { c in
+                guard let label = c["label"].text else { return nil }
+                let count = c["total"].int.map { " \(c["passed"].int ?? 0)/\($0)" } ?? ""
+                return Check(label: label + count, ok: c["ok"].bool, at: nil)
+            }
+    }
+}
+
+/// Files a SendUserFile handed to the user; only images are rendered.
+struct SentFiles: Equatable, Sendable {
+    let caption: String?
+    let images: [String]
+
+    init?(_ j: JSON) {
+        guard j.object != nil else { return nil }
+        caption = j["caption"].text
+        images = j["files"].array.compactMap { $0["kind"].string == "image" ? $0["path"].text : nil }
     }
 }
 
@@ -262,7 +312,12 @@ struct Message: Identifiable, Equatable, Sendable {
         parts = j["parts"].array.compactMap { p in
             switch p["type"].string {
             case "text": return p["text"].text.map(MessagePart.text)
-            case "tool": return p["tool"].object == nil ? nil : .tool(Tool(p["tool"]))
+            case "tool":
+                guard p["tool"].object != nil else { return nil }
+                var t = Tool(p["tool"])
+                t.show = ShowWork(p["show"])
+                t.send = SentFiles(p["send"])
+                return .tool(t)
             default: return nil
             }
         }

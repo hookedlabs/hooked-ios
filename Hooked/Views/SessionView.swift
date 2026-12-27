@@ -84,6 +84,7 @@ struct SessionView: View {
 
     var body: some View {
         ScrollViewReader { proxy in scroller(proxy) }
+        .environment(\.sessionId, store.id)
         // hooked session links in messages open in the app.
         .environment(\.openURL, OpenURLAction { url in
             guard let id = SessionLink.id(of: url) else { return .systemAction }
