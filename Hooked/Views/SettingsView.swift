@@ -8,6 +8,7 @@ struct SettingsView: View {
     @Environment(AppModel.self) private var app
     @AppStorage(Theme.schemeKey) private var scheme = "default"
     @AppStorage(Theme.appearanceKey) private var appearance = Appearance.system.rawValue
+    @AppStorage(Notifier.enabledKey) private var notify = true
     @State private var settings: JSON?
     @State private var error: String?
     @State private var showServers = false
@@ -25,6 +26,15 @@ struct SettingsView: View {
                 ForEach(Palette.all) { p in
                     Button { scheme = p.id } label: { PaletteRow(palette: p, selected: p.id == scheme) }
                 }
+            }
+            .listRowBackground(Theme.card)
+            Section {
+                Toggle("Notify when a session waits on you", isOn: $notify)
+                    .onChange(of: notify) { _, on in if on { Notifier.shared.requestAuthorization() } }
+            } header: {
+                Text("Notifications")
+            } footer: {
+                Text("Without push, they come while the app is open, for about 30 seconds after leaving it, and when iOS wakes it in the background (15 minutes at best).")
             }
             .listRowBackground(Theme.card)
             Section("Server") {

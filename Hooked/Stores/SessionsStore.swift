@@ -133,6 +133,7 @@ final class SessionsStore {
             }
             if list != sessions { sessions = list }
             LiveActivities.update(list, serverId: client.config.id)
+            Notifier.shared.observe(list.filter { !archived.contains($0.id) }, server: client.config)
             loaded = true
             error = nil
         } catch is CancellationError {
