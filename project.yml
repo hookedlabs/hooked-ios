@@ -58,6 +58,10 @@ targets:
           NSAllowsArbitraryLoads: true
         NSLocalNetworkUsageDescription: hooked connects to the dashboard running on your computer over the local network.
         NSSupportsLiveActivities: true
+        UIBackgroundModes:
+          - fetch
+        BGTaskSchedulerPermittedIdentifiers:
+          - dev.qjoly.hooked.ios.refresh
         CFBundleURLTypes:
           - CFBundleURLName: dev.qjoly.hooked.ios
             CFBundleURLSchemes:

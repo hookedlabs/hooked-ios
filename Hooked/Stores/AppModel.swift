@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 import Observation
 
 @MainActor @Observable
@@ -22,6 +23,44 @@ final class AppModel {
             TokenStore.migrateLegacy(to: c.id)
             connect(c)
         }
+        Notifier.shared.open = { [weak self] in self?.handle(url: $0) }
+        Notifier.shared.visibleSession = { [weak self] in self?.path.last }
+        Notifier.shared.requestAuthorization()
+    }
+
+    private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
+
+    /// Keeps the stream for the time iOS grants after leaving the app, so a turn that ends shortly
+    /// after still notifies, then asks for a background refresh.
+    func enterBackground() {
+        updates.stop()
+        Notifier.scheduleRefresh()
+        guard backgroundTask == .invalid else { return }
+        backgroundTask = UIApplication.shared.beginBackgroundTask { [weak self] in
+            MainActor.assumeIsolated { self?.endBackgroundTask() }
+        }
+        if backgroundTask == .invalid { sessions?.stop() }
+    }
+
+    func enterForeground() {
+        if backgroundTask != .invalid {
+            UIApplication.shared.endBackgroundTask(backgroundTask)
+            backgroundTask = .invalid
+        }
+        sessions?.start()
+        updates.start()
+    }
+
+    private func endBackgroundTask() {
+        sessions?.stop()
+        UIApplication.shared.endBackgroundTask(backgroundTask)
+        backgroundTask = .invalid
+    }
+
+    /// A background refresh: one sessions fetch, which notifies through the store.
+    func backgroundRefresh() async {
+        Notifier.scheduleRefresh()
+        await sessions?.refresh()
     }
 
     var config: ServerConfig? { servers.first { $0.id == activeId } }

@@ -99,7 +99,10 @@ struct SessionView: View {
             ToolbarItem(placement: .topBarTrailing) { menu }
         }
         .task(id: links) { await store.loadLinks(links) }
-        .onAppear { store.start() }
+        .onAppear {
+            store.start()
+            if let server = app.activeId { Notifier.shared.clear(store.id, server: server) }
+        }
         .onDisappear { store.stop() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { store.start() } else if phase == .background { store.stop() }

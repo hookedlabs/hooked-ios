@@ -10,6 +10,7 @@ struct HookedApp: App {
                 .environment(app)
                 .onOpenURL { app.handle(url: $0) }
         }
+        .backgroundTask(.appRefresh(Notifier.refreshTask)) { await app.backgroundRefresh() }
     }
 }
 
@@ -50,15 +51,8 @@ struct RootView: View {
             Text(app.notice ?? "")
         }
         .onChange(of: scenePhase) { _, phase in
-            // Streams die in the background anyway; reopen and refetch on return. The update check
-            // only runs while the app is in the foreground, so it stops and resumes the same way.
-            if phase == .background {
-                app.sessions?.stop()
-                app.updates.stop()
-            } else if phase == .active {
-                app.sessions?.start()
-                app.updates.start()
-            }
+            // The stream lives on briefly in the background for notifications; reopen and refetch on return.
+            if phase == .background { app.enterBackground() } else if phase == .active { app.enterForeground() }
         }
     }
 }
